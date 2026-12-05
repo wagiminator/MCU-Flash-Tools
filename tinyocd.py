@@ -2,7 +2,7 @@
 # ===================================================================================
 # Project:   tinyOCD - Programming Tool for STM32, PY32 and SAMD Microcontrollers
 #                      via CMSIS-DAP (DAPLink), ST-Link or J-Link
-# Version:   v1.1
+# Version:   v1.2
 # Year:      2026
 # Author:    Stefan Wagner
 # Github:    https://github.com/wagiminator
@@ -2414,6 +2414,10 @@ def stm32_chip(target, part, devid, dev):
         lock = False
     return Chip(name, drv, base, size, 0x20000000, ramkb * 1024, regions, bootpin, nrst, lock)
 
+# DBGMCU_IDCODE DEV_ID of PY32F0 devices (the PY32F07x has its own IDCODE):
+# 0x000: PY32F002A/F003/F030 and early PY32F002B, 0x064: production PY32F002B
+PY32_DEV_IDS = (0x000, 0x064)
+
 def py32_chip(target, idcode):
     if idcode is None:
         return None
@@ -2424,15 +2428,17 @@ def py32_chip(target, idcode):
         flash = ((v & 7) + 1) << 14                                 # 16 KB units (max. 128 KB)
         return Chip('PY32F07x', PY32Flash(target, 'f07x'), 0x08000000, flash, 0x20000000, 0x2000,
                     bootpin='option', nrst=True)
-    if (idcode & 0xFFF) != 0 or idcode in (0, 0xFFFFFFFF):
+    devid = idcode & 0xFFF
+    if devid not in PY32_DEV_IDS or idcode in (0, 0xFFFFFFFF):
         return None
-    v = target.try_read32(0x1FFF0FFC)
-    t = target.try_read32(0x1FFF0F1C)
-    if v not in (None, 0, 0xFFFFFFFF) and t not in (None, 0, 0xFFFFFFFF):
-        flash, ram = ((v & 7) + 1) << 13, (((v >> 4) & 3) + 1) << 11
-        return Chip('PY32F002A/F003/F030', PY32Flash(target, 'f0xx'), 0x08000000, flash, 0x20000000, ram,
-                    bootpin='option', nrst=True)
-    t = target.try_read32(0x1FFF011C)
+    if devid == 0x000:                                              # PY32F002A/F003/F030 (DEV_ID 0)
+        v = target.try_read32(0x1FFF0FFC)
+        t = target.try_read32(0x1FFF0F1C)
+        if v not in (None, 0, 0xFFFFFFFF) and t not in (None, 0, 0xFFFFFFFF):
+            flash, ram = ((v & 7) + 1) << 13, (((v >> 4) & 3) + 1) << 11
+            return Chip('PY32F002A/F003/F030', PY32Flash(target, 'f0xx'), 0x08000000, flash, 0x20000000, ram,
+                        bootpin='option', nrst=True)
+    t = target.try_read32(0x1FFF011C)                               # PY32F002B (DEV_ID 0 or 0x064)
     if t not in (None, 0, 0xFFFFFFFF):
         return Chip('PY32F002B', PY32Flash(target, 'f002b'), 0x08000000, 0x6000, 0x20000000, 0xC00,
                     bootpin=None, nrst=True, lock=False)
